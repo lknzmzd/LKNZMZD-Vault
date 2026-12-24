@@ -2,7 +2,8 @@
 const $=id=>document.getElementById(id);
 let key=null,salt=null,timer=null,busy=false,epoch=0,revision=null,records=[],selected=null;
 const enc=new TextEncoder(),dec=new TextDecoder();
-const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+const MAX_BYTES=1024*1024;
+const b64=b=>{const bytes=new Uint8Array(b);let s="";for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
 const un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const random=n=>crypto.getRandomValues(new Uint8Array(n));
 const status=s=>$("status").textContent=s;
@@ -14,7 +15,7 @@ function lock(){records=[];selected=null;if($("count"))$("count").textContent=""
 function touch(){clearTimeout(timer);if(key)timer=setTimeout(lock,Number($("timeout").value)*60000);}
 async function run(fn){if(busy)return;busy=true;try{await fn();}catch(e){status(e.message==="Vault changed in another tab"?"Vault changed in another tab. Export unsaved text manually if needed, then lock and reopen.":"Operation failed. Check passphrase or browser storage.");}finally{busy=false;}}
 $("unlock").onclick=()=>run(async()=>{const generation=epoch;const p=$("pass").value;$("pass").value="";if(p.length<12){status("Use at least 12 characters.");return;}let v=await store();const s=v?un(v.salt):random(16);const k=await derive(p,s);let n="";if(v){if(![1,2].includes(v.version))throw Error("version");n=dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un(v.iv)},k,un(v.ciphertext)));}else {const initial=await seal(k,s,"");await compareWrite(undefined,initial);v=initial;}if(generation!==epoch)return;const decoded=v.version===2?parseRecords(n):(n?[{id:crypto.randomUUID(),title:"Imported notes",category:"General",body:n}]:[]);key=k;salt=s;revision=v.ciphertext;records=decoded;selected=null;renderRecords();editRecord(records[0]?.id);$("gate").hidden=true;$("vault").hidden=false;status("Unlocked");touch();});
-$("save").onclick=()=>run(async()=>{if(!key)return;const draft={id:selected||crypto.randomUUID(),title:$("recordTitle").value.trim()||"Untitled",category:$("category").value.trim()||"General",body:$("notes").value};const updated=records.filter(r=>r.id!==draft.id).concat(draft);const n=JSON.stringify(updated);if(enc.encode(n).length>24000){status("Notes limited to 24 KB in this prototype.");return;}const expected=revision;const next=await seal(key,salt,n);next.version=2;await compareWrite(expected,next);if(key){revision=next.ciphertext;records=updated;selected=draft.id;renderRecords();}if(key){status("Encrypted and saved");touch();}});
+$("save").onclick=()=>run(async()=>{if(!key)return;const draft={id:selected||crypto.randomUUID(),title:$("recordTitle").value.trim()||"Untitled",category:$("category").value.trim()||"General",body:$("notes").value};const updated=records.filter(r=>r.id!==draft.id).concat(draft);const n=JSON.stringify(updated);if(enc.encode(n).length>MAX_BYTES){status("Workspace exceeds the 1 MiB encrypted payload limit.");return;}const expected=revision;const next=await seal(key,salt,n);next.version=2;await compareWrite(expected,next);if(key){revision=next.ciphertext;records=updated;selected=draft.id;renderRecords();}if(key){status("Encrypted and saved");touch();}});
 $("lock").onclick=()=>{if(!dirty()||confirm("Lock and discard unsaved changes?"))lock();}
 $("backup").onclick=()=>run(async()=>{if(!key)return;const v=await store();if(!key||!v)return;const url=URL.createObjectURL(new Blob([JSON.stringify(v)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="vault-encrypted.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status("Exported last saved encrypted notes. Keep the backup and its passphrase separately.");});
 $("notes").addEventListener("input",touch);
@@ -24,12 +25,12 @@ $("restore").onclick=()=>run(async()=>{
  const generation=epoch;
  const file=$("backupFile").files[0];
  const p=$("pass").value;$("pass").value="";
- if(!file||file.size>40000||p.length<12){status("Select a valid backup and enter its passphrase.");return;}
+ if(!file||file.size>1500000||p.length<12){status("Select a valid backup and enter its passphrase.");return;}
  if(await store()){status("Restore is restricted to an empty vault to prevent overwriting existing data.");return;}
  const v=JSON.parse(await file.text());
  if(![1,2].includes(v.version)||typeof v.salt!=="string"||typeof v.iv!=="string"||typeof v.ciphertext!=="string")throw Error("format");
  const s=un(v.salt),iv=un(v.iv),ct=un(v.ciphertext);
- if(s.length!==16||iv.length!==12||ct.length<16||ct.length>24016)throw Error("size");
+ if(s.length!==16||iv.length!==12||ct.length<16||ct.length>MAX_BYTES+16)throw Error("size");
  const k=await derive(p,s);
  const restored=dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv},k,ct));if(v.version===2)parseRecords(restored);
  if(generation!==epoch)return;
@@ -48,7 +49,7 @@ async function compareWrite(expected,next){
 }
 
 function parseRecords(n){const r=JSON.parse(n);if(!Array.isArray(r)||r.some(x=>!x||!["id","title","category","body"].every(k=>typeof x[k]==="string"))||new Set(r.map(x=>x.id)).size!==r.length)throw Error("Invalid records");return r;}
-function renderRecords(){const filter=$("filter"),old=filter.value;filter.replaceChildren(new Option("All categories",""));for(const c of [...new Set(records.map(r=>r.category))].sort())filter.add(new Option(c,c));filter.value=[...filter.options].some(o=>o.value===old)?old:"";const list=$("recordList");list.replaceChildren();const q=$("search").value.toLowerCase();for(const r of [...records].sort((a,b)=>a.title.localeCompare(b.title))){if($("filter").value&&r.category!==$("filter").value)continue;if(![r.title,r.category,r.body].some(x=>x.toLowerCase().includes(q)))continue;const b=document.createElement("button");b.textContent=r.title+" · "+r.category;b.onclick=()=>{if(!busy&&key&&(!dirty()||confirm("Switch record? Unsaved edits will be discarded.")))editRecord(r.id);};list.append(b);} $("count").textContent=records.length+" saved records";}
+function renderRecords(){const filter=$("filter"),old=filter.value;filter.replaceChildren(new Option("All categories",""));for(const c of [...new Set(records.map(r=>r.category))].sort())filter.add(new Option(c,c));filter.value=[...filter.options].some(o=>o.value===old)?old:"";const list=$("recordList");list.replaceChildren();const q=$("search").value.toLowerCase();for(const r of [...records].sort((a,b)=>a.title.localeCompare(b.title))){if($("filter").value&&r.category!==$("filter").value)continue;if(![r.title,r.category,r.body].some(x=>x.toLowerCase().includes(q)))continue;const b=document.createElement("button");b.textContent=r.title+" · "+r.category;b.onclick=()=>{if(!busy&&key&&(!dirty()||confirm("Switch record? Unsaved edits will be discarded.")))editRecord(r.id);};list.append(b);} $("count").textContent=records.length+" saved records · "+(enc.encode(JSON.stringify(records)).length/1024).toFixed(1)+" / 1024 KiB";}
 function editRecord(id){const r=records.find(x=>x.id===id);selected=r?.id||null;$("recordTitle").value=r?.title||"";$("category").value=r?.category||"";$("notes").value=r?.body||"";touch();}
 $("search").oninput=()=>{if(key){renderRecords();touch();}};
 $("newRecord").onclick=()=>{if(key&&!busy&&(!dirty()||confirm("Start new record? Unsaved edits will be discarded.")))editRecord(null);};
