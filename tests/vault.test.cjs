@@ -21,3 +21,11 @@ test('record schema rejects malformed and duplicate records',()=>{
  assert.throws(()=>evaluate('parseRecords("[{}]")'));
  assert.throws(()=>evaluate('parseRecords(JSON.stringify(Array(2).fill({id:"a",title:"t",category:"c",body:"b"})))'));
 });
+
+test('1 MiB payload survives encryption and JSON backup round trip',async()=>{
+ const result=await evaluate(`(async()=>{const s=random(16),k=await derive("large payload test only",s),n="x".repeat(MAX_BYTES);const v=JSON.parse(JSON.stringify(await seal(k,s,n)));const restored=await derive("large payload test only",un(v.salt));return dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un(v.iv)},restored,un(v.ciphertext)))===n;})()`);
+ assert.equal(result,true);
+});
+test('legacy version one backup retains Unicode notes',async()=>{
+ assert.equal(await evaluate(`(async()=>{const s=random(16),k=await derive("legacy test passphrase",s),v=await seal(k,s,"Azərbaycan 🔐");if(v.version!==1)throw Error("version");return dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un(v.iv)},k,un(v.ciphertext)));})()`),'Azərbaycan 🔐');
+});
