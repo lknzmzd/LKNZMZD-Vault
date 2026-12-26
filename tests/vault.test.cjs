@@ -29,3 +29,25 @@ test('1 MiB payload survives encryption and JSON backup round trip',async()=>{
 test('legacy version one backup retains Unicode notes',async()=>{
  assert.equal(await evaluate(`(async()=>{const s=random(16),k=await derive("legacy test passphrase",s),v=await seal(k,s,"Azərbaycan 🔐");if(v.version!==1)throw Error("version");return dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un(v.iv)},k,un(v.ciphertext)));})()`),'Azərbaycan 🔐');
 });
+
+test('encrypted multi-attachment record round trip',async()=>{
+ const result=await evaluate(`(async()=>{const s=random(16),k=await derive("attachment regression passphrase",s);const file=b64(enc.encode("document contents 🔐"));const data=JSON.stringify([{id:"record-1",title:"Document",category:"Identity",body:"",attachments:[{name:"sample.txt",data:file}],favorite:true,expires:"2030-01-01",credentials:{username:"test",website:"example.org",password:"secret"},identity:{type:"Passport",holder:"Test",number:"123",issuer:"Office",issued:"2026-01-01"}}]);const v=await seal(k,s,data);v.version=2;const plain=dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un(v.iv)},k,un(v.ciphertext)));const parsed=parseRecords(plain);return dec.decode(un(parsed[0].attachments[0].data));})()`);
+ assert.equal(result,'document contents 🔐');
+});
+test('reject invalid attachment and credential structures',()=>{
+ for(const bad of [
+  {attachments:[{name:'bad',data:'not base64!'}]},
+  {attachments:Array.from({length:21},()=>({name:'x',data:''}))},
+  {credentials:{username:'x',website:'example.org'}},
+  {identity:{type:'Passport'}},
+  {expires:'not-a-date'}
+ ]) {
+  const record={id:'a',title:'t',category:'c',body:'b',...bad};
+  assert.throws(()=>evaluate('parseRecords('+JSON.stringify(JSON.stringify([record]))+')'));
+ }
+});
+test('generated passwords use allowed characters and requested length',()=>{
+ const password=evaluate('generatePassword(48)');
+ assert.equal(password.length,48);
+ assert.match(password,/^[A-Za-z0-9!@#$%^&*_-+=]+$/);
+});
