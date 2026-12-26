@@ -51,3 +51,12 @@ test('generated passwords use allowed characters and requested length',()=>{
  assert.equal(password.length,48);
  assert.match(password,/^[A-Za-z0-9!@#$%^&*_-+=]+$/);
 });
+
+test('clipboard cleanup only targets unchanged copied content',()=>{
+ assert.equal(evaluate('canClearClipboard("copied-secret","copied-secret")'),true);
+ assert.equal(evaluate('canClearClipboard("newer clipboard data","copied-secret")'),false);
+});
+test('encrypted backup payload verifies against in-memory records',async()=>{
+ const ok=await evaluate(`(async()=>{const records=[{id:"one",title:"Important",category:"General",body:"🔐"}],s=random(16),k=await derive("backup verification test",s),v=await seal(k,s,JSON.stringify(records));v.version=2;const decrypted=dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un(v.iv)},k,un(v.ciphertext)));return JSON.stringify(parseRecords(decrypted))===JSON.stringify(records);})()`);
+ assert.equal(ok,true);
+});
