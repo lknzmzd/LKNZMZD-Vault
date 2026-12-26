@@ -63,3 +63,50 @@ test('master passphrase rotation preserves records',async({page})=>{
  await page.locator('#unlock').click();
  await expect(page.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
 });
+
+test('attachments survive encrypted save and browser reload',async({page})=>{
+ await createVault(page);
+ await page.locator('#newRecord').click();
+ await page.locator('#recordTitle').fill('Attachment test');
+ await page.locator('#attachmentFile').setInputFiles({name:'evidence.txt',mimeType:'text/plain',buffer:Buffer.from('attachment is private')});
+ await expect(page.locator('#attachmentInfo')).toContainText('evidence.txt');
+ await page.locator('#save').click();
+ await expect(page.locator('#status')).toContainText('Encrypted and saved',{timeout:30000});
+ await page.reload();
+ await page.locator('#pass').fill(passphrase);
+ await page.locator('#unlock').click();
+ await expect(page.locator('#attachmentInfo')).toContainText('evidence.txt',{timeout:30000});
+ const downloadPromise=page.waitForEvent('download');
+ await page.locator('#attachmentInfo button').filter({hasText:'Download'}).click();
+ const download=await downloadPromise;
+ const bytes=await require('node:fs/promises').readFile(await download.path());
+ expect(bytes.toString()).toBe('attachment is private');
+});
+test('second tab cannot silently overwrite a changed vault',async({page,context})=>{
+ await createVault(page);
+ await addRecord(page);
+ const second=await context.newPage();
+ await second.goto('/');
+ await second.locator('#pass').fill(passphrase);
+ await second.locator('#unlock').click();
+ await expect(second.locator('#vault')).toBeVisible({timeout:30000});
+ await page.locator('#notes').fill('First tab update');
+ await page.locator('#save').click();
+ await expect(page.locator('#status')).toContainText('Encrypted and saved',{timeout:30000});
+ await second.locator('#notes').fill('Stale second tab update');
+ await second.locator('#save').click();
+ await expect(second.locator('#status')).toContainText('Vault changed in another tab',{timeout:30000});
+ await page.reload();
+ await page.locator('#pass').fill(passphrase);
+ await page.locator('#unlock').click();
+ await expect(page.locator('#notes')).toHaveValue('First tab update',{timeout:30000});
+});
+test('wrong passphrase cannot unlock existing encrypted vault',async({page})=>{
+ await createVault(page);
+ await addRecord(page);
+ await page.locator('#lock').click();
+ await page.locator('#pass').fill('incorrect passphrase 2027');
+ await page.locator('#unlock').click();
+ await expect(page.locator('#gate')).toBeVisible();
+ await expect(page.locator('#status')).toContainText('Operation failed',{timeout:30000});
+});
