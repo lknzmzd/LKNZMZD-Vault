@@ -1,0 +1,11 @@
+{
+  "name": "lknzmzd-vault",
+  "private": true,
+  "scripts": {
+    "test:unit": "node --test tests/vault.test.cjs",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2"
+  }
+}
