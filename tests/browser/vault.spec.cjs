@@ -40,6 +40,7 @@ test('encrypted backup can be restored in a fresh browser context',async({page,b
  try{
   const restored=await fresh.newPage();
   await restored.goto('/');
+  await restored.locator('#gate details').first().evaluate(el=>el.open=true);
   await restored.locator('#pass').fill(passphrase);
   await restored.locator('#backupFile').setInputFiles({name:'vault-encrypted.json',mimeType:'application/json',buffer:bytes});
   await restored.locator('#restore').click();
@@ -52,6 +53,7 @@ test('encrypted backup can be restored in a fresh browser context',async({page,b
 test('master passphrase rotation preserves records',async({page})=>{
  await createVault(page);
  await addRecord(page);
+ await page.locator('#rotatePass').locator('xpath=ancestor::details').evaluate(el=>el.open=true);
  await page.locator('#oldPass').fill(passphrase);
  await page.locator('#newPass').fill('replacement master passphrase 2027');
  await page.locator('#confirmPass').fill('replacement master passphrase 2027');
