@@ -49,7 +49,7 @@ test('reject invalid attachment and credential structures',()=>{
 test('generated passwords use allowed characters and requested length',()=>{
  const password=evaluate('generatePassword(48)');
  assert.equal(password.length,48);
- assert.match(password,/^[A-Za-z0-9!@#$%^&*_-+=]+$/);
+ assert.match(password,/^[A-Za-z0-9!@#$%^&*_+=-]+$/);
 });
 
 test('clipboard cleanup only targets unchanged copied content',()=>{
