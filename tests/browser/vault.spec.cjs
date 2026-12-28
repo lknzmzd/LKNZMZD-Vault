@@ -112,3 +112,42 @@ test('wrong passphrase cannot unlock existing encrypted vault',async({page})=>{
  await expect(page.locator('#gate')).toBeVisible();
  await expect(page.locator('#status')).toContainText('Operation failed',{timeout:30000});
 });
+
+test('inactivity auto-lock clears visible private data',async({page})=>{
+ await page.clock.install();
+ await createVault(page);
+ await addRecord(page);
+ await page.locator('#timeout').selectOption('1');
+ await page.locator('#notes').click();
+ await page.clock.fastForward(61000);
+ await expect(page.locator('#gate')).toBeVisible({timeout:10000});
+ await expect(page.locator('#vault')).toBeHidden();
+ await expect(page.locator('#notes')).toHaveValue('');
+ await expect(page.locator('#pass')).toHaveValue('');
+});
+test('tampered encrypted backup is rejected without creating a vault',async({page,browser})=>{
+ await createVault(page);
+ await addRecord(page);
+ const pending=page.waitForEvent('download');
+ await page.locator('#backup').click();
+ const download=await pending;
+ const data=JSON.parse((await require('node:fs/promises').readFile(await download.path())).toString('utf8'));
+ const ciphertext=Buffer.from(data.ciphertext,'base64');
+ ciphertext[0]^=1;
+ data.ciphertext=ciphertext.toString('base64');
+ const fresh=await browser.newContext();
+ try{
+  const restored=await fresh.newPage();
+  await restored.goto('/');
+  await restored.locator('#gate details').first().evaluate(el=>el.open=true);
+  await restored.locator('#pass').fill(passphrase);
+  await restored.locator('#backupFile').setInputFiles({name:'tampered-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+  await restored.locator('#restore').click();
+  await expect(restored.locator('#status')).toContainText('Operation failed',{timeout:30000});
+  await expect(restored.locator('#gate')).toBeVisible();
+  await restored.locator('#pass').fill(passphrase);
+  await restored.locator('#unlock').click();
+  await expect(restored.locator('#vault')).toBeVisible({timeout:30000});
+  await expect(restored.locator('#count')).toContainText('0 saved records');
+ }finally{await fresh.close();}
+});
