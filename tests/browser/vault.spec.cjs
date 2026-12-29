@@ -151,3 +151,30 @@ test('tampered encrypted backup is rejected without creating a vault',async({pag
   await expect(restored.locator('#count')).toContainText('0 saved records');
  }finally{await fresh.close();}
 });
+
+test('locking during an in-flight save never reopens or repopulates the vault',async({page})=>{
+ await createVault(page);
+ await addRecord(page);
+ await page.locator('#notes').fill('Pending encrypted change');
+ await page.evaluate(()=>{
+  const original=crypto.subtle.encrypt.bind(crypto.subtle);
+  let release;
+  window.__releaseEncryption=()=>release?.();
+  crypto.subtle.encrypt=async(...args)=>{
+   if(!release)await new Promise(resolve=>{release=resolve;});
+   return original(...args);
+  };
+ });
+ await page.locator('#save').click();
+ await expect.poll(()=>page.evaluate(()=>typeof window.__releaseEncryption)).toBe('function');
+ await page.locator('#lock').click();
+ await expect(page.locator('#gate')).toBeVisible();
+ await page.evaluate(()=>window.__releaseEncryption());
+ await expect(page.locator('#vault')).toBeHidden();
+ await expect(page.locator('#notes')).toHaveValue('');
+ await expect(page.locator('#status')).toContainText('Locked.');
+ await page.reload();
+ await page.locator('#pass').fill(passphrase);
+ await page.locator('#unlock').click();
+ await expect(page.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
+});
