@@ -167,6 +167,7 @@ test('locking during an in-flight save never reopens or repopulates the vault',a
  });
  await page.locator('#save').click();
  await expect.poll(()=>page.evaluate(()=>typeof window.__releaseEncryption)).toBe('function');
+ page.once('dialog',dialog=>dialog.accept());
  await page.locator('#lock').click();
  await expect(page.locator('#gate')).toBeVisible();
  await page.evaluate(()=>window.__releaseEncryption());
