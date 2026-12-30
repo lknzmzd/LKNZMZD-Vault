@@ -60,3 +60,33 @@ test('encrypted backup payload verifies against in-memory records',async()=>{
  const ok=await evaluate(`(async()=>{const records=[{id:"one",title:"Important",category:"General",body:"🔐"}],s=random(16),k=await derive("backup verification test",s),v=await seal(k,s,JSON.stringify(records));v.version=2;const decrypted=dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un(v.iv)},k,un(v.ciphertext)));return JSON.stringify(parseRecords(decrypted))===JSON.stringify(records);})()`);
  assert.equal(ok,true);
 });
+
+test('stale session aborts IndexedDB transaction before put',async()=>{
+ const marker='const db=new Promise((resolve,reject)=>';
+ const start=source.indexOf(marker);
+ const end=source.indexOf('\nasync function store',start);
+ assert.ok(start>=0&&end>start,'database declaration must be found');
+ const modified=source.slice(0,start)+'const db=Promise.resolve(globalThis.__fakeDb);'+source.slice(end);
+ let request,transaction,puts=0;
+ const fakeDb={transaction(){
+  transaction={oncomplete:null,onabort:null,onerror:null,objectStore(){
+   return {get(){request={onsuccess:null,result:{ciphertext:'original'}};return request;},put(){puts++;}};
+  },abort(){this.onabort?.();}};
+  return transaction;
+ }};
+ const els=new Map();
+ const sandbox=vm.createContext({
+  __fakeDb:fakeDb,crypto:webcrypto,TextEncoder,TextDecoder,btoa,atob,
+  document:{getElementById(id){if(!els.has(id))els.set(id,{addEventListener(){}});return els.get(id);}},
+  window:{addEventListener(){}},indexedDB:{open(){return {};}}
+ });
+ vm.runInContext(modified,sandbox);
+ vm.runInContext('epoch=7',sandbox);
+ const pending=vm.runInContext('compareWrite("original",{ciphertext:"replacement"},7)',sandbox);
+ await Promise.resolve();
+ assert.ok(request?.onsuccess,'read callback registered');
+ vm.runInContext('epoch=8',sandbox);
+ request.onsuccess();
+ await assert.rejects(pending,/Vault changed in another tab/);
+ assert.equal(puts,0,'no write should be issued after lock');
+});
