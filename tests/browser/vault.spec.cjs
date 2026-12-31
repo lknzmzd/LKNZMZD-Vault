@@ -255,3 +255,27 @@ test('concurrent restore attempts cannot overwrite one another',async({page,cont
   await expect(first.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
  }finally{await fresh.close();}
 });
+
+test('stale tab cannot overwrite records after master passphrase rotation',async({page,context})=>{
+ await createVault(page);
+ await addRecord(page);
+ const stale=await context.newPage();
+ await stale.goto('/');
+ await stale.locator('#pass').fill(passphrase);
+ await stale.locator('#unlock').click();
+ await expect(stale.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
+ await page.locator('#rotatePass').locator('xpath=ancestor::details').evaluate(el=>el.open=true);
+ await page.locator('#oldPass').fill(passphrase);
+ await page.locator('#newPass').fill('replacement master passphrase 2027');
+ await page.locator('#confirmPass').fill('replacement master passphrase 2027');
+ page.once('dialog',dialog=>dialog.accept());
+ await page.locator('#rotatePass').click();
+ await expect(page.locator('#status')).toContainText('Passphrase changed',{timeout:30000});
+ await stale.locator('#notes').fill('Attempted stale-tab overwrite');
+ await stale.locator('#save').click();
+ await expect(stale.locator('#status')).toContainText('Vault changed in another tab',{timeout:30000});
+ await page.locator('#lock').click();
+ await page.locator('#pass').fill('replacement master passphrase 2027');
+ await page.locator('#unlock').click();
+ await expect(page.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
+});
