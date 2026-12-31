@@ -207,3 +207,22 @@ test('wrong backup passphrase does not poison subsequent valid restore',async({p
   await expect(restored.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
  }finally{await fresh.close();}
 });
+
+test('restore cannot overwrite an existing encrypted vault',async({page})=>{
+ await createVault(page);
+ await addRecord(page);
+ const pending=page.waitForEvent('download');
+ await page.locator('#backup').click();
+ const download=await pending;
+ const bytes=await require('node:fs/promises').readFile(await download.path());
+ await page.locator('#lock').click();
+ await expect(page.locator('#gate')).toBeVisible();
+ await page.locator('#gate details').first().evaluate(el=>el.open=true);
+ await page.locator('#backupFile').setInputFiles({name:'existing-vault-backup.json',mimeType:'application/json',buffer:bytes});
+ await page.locator('#pass').fill(passphrase);
+ await page.locator('#restore').click();
+ await expect(page.locator('#status')).toContainText('restricted to an empty vault',{timeout:30000});
+ await page.locator('#pass').fill(passphrase);
+ await page.locator('#unlock').click();
+ await expect(page.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
+});
