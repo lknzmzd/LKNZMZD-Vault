@@ -226,3 +226,32 @@ test('restore cannot overwrite an existing encrypted vault',async({page})=>{
  await page.locator('#unlock').click();
  await expect(page.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
 });
+
+test('concurrent restore attempts cannot overwrite one another',async({page,context,browser})=>{
+ await createVault(page);
+ await addRecord(page);
+ const pending=page.waitForEvent('download');
+ await page.locator('#backup').click();
+ const download=await pending;
+ const bytes=await require('node:fs/promises').readFile(await download.path());
+ const fresh=await browser.newContext();
+ try{
+  const first=await fresh.newPage(),second=await fresh.newPage();
+  await Promise.all([first.goto('/'),second.goto('/')]);
+  for(const tab of [first,second]){
+   await tab.locator('#gate details').first().evaluate(el=>el.open=true);
+   await tab.locator('#backupFile').setInputFiles({name:'vault-encrypted.json',mimeType:'application/json',buffer:bytes});
+   await tab.locator('#pass').fill(passphrase);
+  }
+  await Promise.all([first.locator('#restore').click(),second.locator('#restore').click()]);
+  await expect.poll(async()=>[
+   await first.locator('#status').textContent(),
+   await second.locator('#status').textContent()
+  ].filter(s=>s.includes('Backup restored')).length,{timeout:30000}).toBe(1);
+  const statuses=await Promise.all([first.locator('#status').textContent(),second.locator('#status').textContent()]);
+  expect(statuses.some(s=>s.includes('restricted to an empty vault')||s.includes('Operation failed'))).toBeTruthy();
+  await first.locator('#pass').fill(passphrase);
+  await first.locator('#unlock').click();
+  await expect(first.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
+ }finally{await fresh.close();}
+});
