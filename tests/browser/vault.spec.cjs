@@ -179,3 +179,31 @@ test('locking during an in-flight save never reopens or repopulates the vault',a
  await page.locator('#unlock').click();
  await expect(page.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
 });
+
+test('wrong backup passphrase does not poison subsequent valid restore',async({page,browser})=>{
+ await createVault(page);
+ await addRecord(page);
+ const pending=page.waitForEvent('download');
+ await page.locator('#backup').click();
+ const download=await pending;
+ const bytes=await require('node:fs/promises').readFile(await download.path());
+ const fresh=await browser.newContext();
+ try{
+  const restored=await fresh.newPage();
+  await restored.goto('/');
+  await restored.locator('#gate details').first().evaluate(el=>el.open=true);
+  const backup=restored.locator('#backupFile');
+  await backup.setInputFiles({name:'encrypted-backup.json',mimeType:'application/json',buffer:bytes});
+  await restored.locator('#pass').fill('incorrect recovery passphrase 2027');
+  await restored.locator('#restore').click();
+  await expect(restored.locator('#status')).toContainText('Operation failed',{timeout:30000});
+  await expect(restored.locator('#gate')).toBeVisible();
+  await backup.setInputFiles({name:'encrypted-backup.json',mimeType:'application/json',buffer:bytes});
+  await restored.locator('#pass').fill(passphrase);
+  await restored.locator('#restore').click();
+  await expect(restored.locator('#status')).toContainText('Backup restored',{timeout:30000});
+  await restored.locator('#pass').fill(passphrase);
+  await restored.locator('#unlock').click();
+  await expect(restored.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
+ }finally{await fresh.close();}
+});
