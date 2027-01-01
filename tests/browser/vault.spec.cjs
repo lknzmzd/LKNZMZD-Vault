@@ -271,11 +271,26 @@ test('stale tab cannot overwrite records after master passphrase rotation',async
  page.once('dialog',dialog=>dialog.accept());
  await page.locator('#rotatePass').click();
  await expect(page.locator('#status')).toContainText('Passphrase changed',{timeout:30000});
- await stale.locator('#notes').fill('Attempted stale-tab overwrite');
- await stale.locator('#save').click();
- await expect(stale.locator('#status')).toContainText('Vault changed in another tab',{timeout:30000});
+ await expect(stale.locator('#gate')).toBeVisible({timeout:30000});
+ await expect(stale.locator('#status')).toContainText('Locked automatically',{timeout:30000});
  await page.locator('#lock').click();
  await page.locator('#pass').fill('replacement master passphrase 2027');
  await page.locator('#unlock').click();
  await expect(page.locator('#notes')).toHaveValue('Private browser test contents',{timeout:30000});
+});
+
+test('external save locks a clean second tab automatically',async({page,context})=>{
+ await createVault(page);
+ await addRecord(page);
+ const second=await context.newPage();
+ await second.goto('/');
+ await second.locator('#pass').fill(passphrase);
+ await second.locator('#unlock').click();
+ await expect(second.locator('#vault')).toBeVisible({timeout:30000});
+ await page.locator('#notes').fill('First tab changed the encrypted record');
+ await page.locator('#save').click();
+ await expect(page.locator('#status')).toContainText('Encrypted and saved',{timeout:30000});
+ await expect(second.locator('#gate')).toBeVisible({timeout:30000});
+ await expect(second.locator('#notes')).toHaveValue('');
+ await expect(second.locator('#status')).toContainText('Locked automatically',{timeout:30000});
 });
