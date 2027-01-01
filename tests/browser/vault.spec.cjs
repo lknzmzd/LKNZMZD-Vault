@@ -92,10 +92,11 @@ test('second tab cannot silently overwrite a changed vault',async({page,context}
  await second.locator('#pass').fill(passphrase);
  await second.locator('#unlock').click();
  await expect(second.locator('#vault')).toBeVisible({timeout:30000});
+ await second.locator('#notes').fill('Stale second tab update');
  await page.locator('#notes').fill('First tab update');
  await page.locator('#save').click();
  await expect(page.locator('#status')).toContainText('Encrypted and saved',{timeout:30000});
- await second.locator('#notes').fill('Stale second tab update');
+ await expect(second.locator('#status')).toContainText('Unsaved edits are still visible',{timeout:30000});
  await second.locator('#save').click();
  await expect(second.locator('#status')).toContainText('Vault changed in another tab',{timeout:30000});
  await page.reload();
