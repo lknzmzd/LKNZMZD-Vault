@@ -295,3 +295,20 @@ test('external save locks a clean second tab automatically',async({page,context}
  await expect(second.locator('#notes')).toHaveValue('');
  await expect(second.locator('#status')).toContainText('Locked automatically',{timeout:30000});
 });
+
+test('returning to visible tab rechecks changed vault revision without broadcast',async({page,context})=>{
+ await createVault(page);
+ await addRecord(page);
+ const second=await context.newPage();
+ await second.goto('/');
+ await second.locator('#pass').fill(passphrase);
+ await second.locator('#unlock').click();
+ await expect(second.locator('#vault')).toBeVisible({timeout:30000});
+ await second.evaluate(()=>{if(vaultChannel)vaultChannel.onmessage=null;});
+ await page.locator('#notes').fill('Updated while second tab was inactive');
+ await page.locator('#save').click();
+ await expect(page.locator('#status')).toContainText('Encrypted and saved',{timeout:30000});
+ await second.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await expect(second.locator('#gate')).toBeVisible({timeout:30000});
+ await expect(second.locator('#status')).toContainText('Locked automatically',{timeout:30000});
+});
