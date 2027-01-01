@@ -9,6 +9,7 @@ function announceRevision(){try{vaultChannel?.postMessage({type:"vault-revision"
 async function checkExternalRevision(){if(!key)return;const generation=epoch,expected=revision;try{const current=await store();if(!key||epoch!==generation)return;if(current?.ciphertext===expected)return;if(dirty()){status("Vault changed in another tab. Unsaved edits are still visible but cannot be saved. Copy them outside Vault, then lock and reopen.");return;}lock();status("Locked automatically: encrypted vault changed in another tab.");}catch(_){/* Keep vault usable if storage temporarily fails. */}}
 if(vaultChannel)vaultChannel.onmessage=e=>{if(e.data?.type==="vault-revision")void checkExternalRevision();};
 window.addEventListener("focus",()=>{void checkExternalRevision();});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)void checkExternalRevision();});
 const b64=b=>{const bytes=new Uint8Array(b);let s="";for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
 const un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const random=n=>crypto.getRandomValues(new Uint8Array(n));
